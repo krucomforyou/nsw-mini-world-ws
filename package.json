@@ -1,0 +1,12 @@
+{
+  "name": "nsw-mini-world-ws",
+  "version": "1.0.0",
+  "description": "Realtime WebSocket sync server (in-memory) for NSW Mini World",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
