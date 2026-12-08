@@ -10,7 +10,16 @@ const PORT = Number(process.env.PORT || 3001);
 const TICK_MS = 50; // 20 ticks/sec (50ms)
 
 // เก็บสถานะผู้เล่นทั้งหมดใน RAM (ไม่ต้องแตะ MySQL ระหว่างเล่น)
-const clients = new Map(); // ws -> playerState
+const clients = new Map();  // ws -> playerState
+const codeToWs = new Map(); // student_code -> ws (ป้องกันร่างซ้ำเมื่อรีเฟรช/ต่อใหม่ทันที)
+
+function removeClient(ws) {
+    const pl = clients.get(ws);
+    if (pl && codeToWs.get(pl.student_code) === ws) {
+        codeToWs.delete(pl.student_code);
+    }
+    clients.delete(ws);
+}
 
 const server = http.createServer((req, res) => {
     res.writeHead(200, {
@@ -88,6 +97,14 @@ wss.on('connection', (ws) => {
         if (data.type === 'state') {
             const code = String(data.code || '').trim().slice(0, 50);
             if (!code) return;
+            // หากผู้เล่นรหัสเดียวกันเชื่อมต่อเข้ามาใหม่ ให้ตัดการเชื่อมต่อเก่าทิ้งทันที (ไม่ให้มีร่างซ้ำ)
+            const oldWs = codeToWs.get(code);
+            if (oldWs && oldWs !== ws) {
+                clients.delete(oldWs);
+                try { oldWs.terminate(); } catch (e) {}
+            }
+            codeToWs.set(code, ws);
+
             const prev = clients.get(ws) || {
                 student_code: code,
                 active_chat: null,
@@ -140,10 +157,10 @@ wss.on('connection', (ws) => {
     });
 
     ws.on('close', () => {
-        clients.delete(ws);
+        removeClient(ws);
     });
     ws.on('error', () => {
-        clients.delete(ws);
+        removeClient(ws);
     });
 });
 
@@ -155,7 +172,7 @@ setInterval(() => {
 
     for (const [ws, pl] of clients.entries()) {
         if (ws.readyState !== WebSocket.OPEN) {
-            clients.delete(ws);
+            removeClient(ws);
             continue;
         }
         if (pl.chat_until && now > pl.chat_until) {
@@ -200,7 +217,7 @@ setInterval(() => {
 setInterval(() => {
     for (const ws of wss.clients) {
         if (ws.isAlive === false) {
-            clients.delete(ws);
+            removeClient(ws);
             ws.terminate();
             continue;
         }
