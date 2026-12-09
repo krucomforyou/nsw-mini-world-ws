@@ -561,7 +561,32 @@ function handlePaMessage(ws, data, now) {
             crit: !!data.crit,
             ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
             kb: Math.round(clamp(data.kb ?? 50, 0, 400)),
-            guardBreak: Number(clamp(data.guardBreak ?? 1, 0.5, 4).toFixed(2))
+            guardBreak: Number(clamp(data.guardBreak ?? 1, 0.4, 4).toFixed(2)),
+            pierceBlock: Number(clamp(data.pierceBlock ?? 0, 0, 0.85).toFixed(2)),
+            stunExtra: Number(clamp(data.stunExtra ?? 0, 0, 1.5).toFixed(2)),
+            tag: data.tag ? String(data.tag).slice(0, 24) : '',
+            isKinsect: !!data.isKinsect
+        });
+        return;
+    }
+
+    if (data.type === 'pa_proj') {
+        if (!pl.matchId) return;
+        const match = paMatches.get(pl.matchId);
+        if (!match || match.phase !== 'fight') return;
+        const mySide = match.ws[0] === ws ? 0 : 1;
+        const oppWs = match.ws[1 - mySide];
+        sendJson(oppWs, {
+            type: 'pa_proj',
+            matchId: match.id,
+            round: match.round,
+            kind: data.kind === 'kinsect' ? 'kinsect' : 'arrow',
+            x: Number(clamp(data.x ?? pl.x, 0, 1200).toFixed(1)),
+            y: Number(clamp(data.y ?? pl.y, 0, 1200).toFixed(1)),
+            ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
+            spd: Math.round(clamp(data.spd ?? 220, 60, 450)),
+            range: Math.round(clamp(data.range ?? 135, 20, 250)),
+            powered: !!data.powered
         });
         return;
     }
@@ -597,7 +622,9 @@ function handlePaMessage(ws, data, now) {
             sta: pl.sta,
             maxSta: pl.maxSta,
             dead: pl.dead,
-            deadSide: pl.deadSide
+            deadSide: pl.deadSide,
+            tag: data.tag ? String(data.tag).slice(0, 24) : '',
+            isKinsect: !!data.isKinsect
         });
         if (pl.dead && match.phase === 'fight') {
             finishPaRound(match, oppSide, 'น็อกเอาต์!');
