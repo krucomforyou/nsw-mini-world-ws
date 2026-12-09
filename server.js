@@ -27,9 +27,14 @@ const server = http.createServer((req, res) => {
         'Access-Control-Allow-Origin': '*'
     });
     let mainCount = 0, arenaCount = 0;
+    const activeRooms = new Set();
     for (const p of clients.values()) {
-        if (p.in_arena) arenaCount++;
-        else mainCount++;
+        if (p.room_id > 0) {
+            arenaCount++;
+            activeRooms.add(p.room_id);
+        } else {
+            mainCount++;
+        }
     }
     res.end(JSON.stringify({
         status: 'ok',
@@ -37,6 +42,7 @@ const server = http.createServer((req, res) => {
         online: clients.size,
         main_map: mainCount,
         arena: arenaCount,
+        active_rooms: activeRooms.size,
         server_now: Date.now()
     }));
 });
@@ -49,7 +55,14 @@ function clamp(v, min, max) {
     return Math.max(min, Math.min(max, n));
 }
 
-function broadcastEvents(senderWs, inArena, events) {
+function normalizeRoomId(data) {
+    if (data && data.room_id !== undefined && data.room_id !== null) {
+        return Math.round(clamp(data.room_id, 0, 999999));
+    }
+    return (data && data.in_arena) ? 1 : 0;
+}
+
+function broadcastEvents(senderWs, roomId, events) {
     if (!Array.isArray(events) || events.length === 0) return;
     const now = Date.now();
     const sender = clients.get(senderWs);
@@ -71,13 +84,14 @@ function broadcastEvents(senderWs, inArena, events) {
     if (formatted.length === 0) return;
     const msg = JSON.stringify({
         type: 'events',
+        room_id: roomId,
         server_now: now,
         events: formatted
     });
     for (const [ws, pl] of clients.entries()) {
         if (ws === senderWs) continue;
         if (ws.readyState !== WebSocket.OPEN) continue;
-        if (pl.in_arena !== inArena) continue;
+        if (pl.room_id !== roomId) continue;
         ws.send(msg);
     }
 }
@@ -122,6 +136,7 @@ wss.on('connection', (ws) => {
                 prev.chat_until = 0;
             }
 
+            const roomId = normalizeRoomId(data);
             const state = {
                 student_code: code,
                 display_name: String(data.name || code).trim().slice(0, 50),
@@ -135,7 +150,8 @@ wss.on('connection', (ws) => {
                 max_hp: Math.round(clamp(data.max_hp ?? 100, 100, 999)),
                 level: Math.round(clamp(data.level ?? 1, 1, 99)),
                 kills: Math.round(clamp(data.kills ?? 0, 0, 9999)),
-                in_arena: data.in_arena ? 1 : 0,
+                room_id: roomId,
+                in_arena: roomId > 0 ? 1 : 0,
                 hero_id: String(data.hero_id || 'adventurer').slice(0, 40),
                 outfit_id: String(data.outfit_id || 'default').slice(0, 40),
                 weapon_id: String(data.weapon_id || 'spellbook').slice(0, 40),
@@ -147,12 +163,12 @@ wss.on('connection', (ws) => {
             clients.set(ws, state);
 
             if (Array.isArray(data.events) && data.events.length > 0) {
-                broadcastEvents(ws, state.in_arena, data.events);
+                broadcastEvents(ws, state.room_id, data.events);
             }
         } else if (data.type === 'events') {
             const pl = clients.get(ws);
-            const inArena = pl ? pl.in_arena : (data.in_arena ? 1 : 0);
-            broadcastEvents(ws, inArena, data.events);
+            const roomId = pl ? pl.room_id : normalizeRoomId(data);
+            broadcastEvents(ws, roomId, data.events);
         }
     });
 
@@ -164,11 +180,11 @@ wss.on('connection', (ws) => {
     });
 });
 
-// ส่ง Snapshot ตำแหน่งผู้เล่นทุก 50ms (20Hz) แยกตามห้อง (แผนที่หลัก / ลานประลอง)
+// ส่ง Snapshot ตำแหน่งผู้เล่นทุก 50ms (20Hz) แยกตามห้อง (room_id = 0 คือแผนที่หลัก, > 0 คือแต่ละห้องประลอง)
 setInterval(() => {
     if (clients.size === 0) return;
     const now = Date.now();
-    const rooms = { 0: [], 1: [] };
+    const rooms = new Map();
 
     for (const [ws, pl] of clients.entries()) {
         if (ws.readyState !== WebSocket.OPEN) {
@@ -180,7 +196,9 @@ setInterval(() => {
             pl.chat_until = 0;
         }
         pl.is_afk = (now - pl.last_seen > 6000) ? 1 : 0;
-        rooms[pl.in_arena ? 1 : 0].push({
+        const rid = pl.room_id || 0;
+        if (!rooms.has(rid)) rooms.set(rid, []);
+        rooms.get(rid).push({
             student_code: pl.student_code,
             display_name: pl.display_name,
             class_short: pl.class_short,
@@ -193,6 +211,7 @@ setInterval(() => {
             max_hp: pl.max_hp,
             level: pl.level,
             kills: pl.kills,
+            room_id: rid,
             hero_id: pl.hero_id,
             outfit_id: pl.outfit_id,
             weapon_id: pl.weapon_id,
@@ -201,14 +220,16 @@ setInterval(() => {
         });
     }
 
-    const payloads = {
-        0: rooms[0].length ? JSON.stringify({ type: 'snapshot', server_now: now, players: rooms[0] }) : null,
-        1: rooms[1].length ? JSON.stringify({ type: 'snapshot', server_now: now, players: rooms[1] }) : null
-    };
+    const payloads = new Map();
+    for (const [rid, list] of rooms.entries()) {
+        if (list.length > 0) {
+            payloads.set(rid, JSON.stringify({ type: 'snapshot', room_id: rid, server_now: now, players: list }));
+        }
+    }
 
     for (const [ws, pl] of clients.entries()) {
         if (ws.readyState !== WebSocket.OPEN) continue;
-        const msg = payloads[pl.in_arena ? 1 : 0];
+        const msg = payloads.get(pl.room_id || 0);
         if (msg) ws.send(msg);
     }
 }, TICK_MS);
