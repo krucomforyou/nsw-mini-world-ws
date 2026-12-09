@@ -251,6 +251,9 @@ function createPaMatch(ws0, ws1) {
     const packOpp = (p) => ({
         id: p.id,
         name: p.name,
+        cls: p.cls || '',
+        isStaff: !!p.isStaff,
+        isAdmin: !!p.isAdmin,
         level: p.level,
         rating: p.rating,
         gs: p.gs,
@@ -348,7 +351,10 @@ function handlePaMessage(ws, data, now) {
             lastSeen: now
         };
         pl.id = id;
-        pl.name = String(data.name || 'นักรบ').trim().slice(0, 24) || 'นักรบ';
+        pl.name = String(data.name || 'นักรบ').trim().slice(0, 32) || 'นักรบ';
+        pl.cls = String(data.cls || '').trim().slice(0, 30);
+        pl.isStaff = !!data.isStaff;
+        pl.isAdmin = !!data.isAdmin;
         pl.level = Math.round(clamp(data.level ?? 1, 1, 50));
         pl.rating = Math.round(clamp(data.rating ?? 1000, 0, 99999));
         pl.gs = Math.round(clamp(data.gs ?? 0, 0, 99999));
@@ -462,6 +468,9 @@ function handlePaMessage(ws, data, now) {
             type: 'pa_chat',
             id: pl.id,
             name: pl.name,
+            cls: pl.cls || '',
+            isStaff: !!pl.isStaff,
+            isAdmin: !!pl.isAdmin,
             text,
             x: pl.x,
             y: pl.y,
@@ -503,6 +512,9 @@ function handlePaMessage(ws, data, now) {
             type: 'pa_duel_invite',
             fromId: pl.id,
             fromName: pl.name,
+            fromCls: pl.cls || '',
+            fromIsStaff: !!pl.isStaff,
+            fromIsAdmin: !!pl.isAdmin,
             fromLevel: pl.level,
             fromRating: pl.rating,
             fromGs: pl.gs
@@ -850,6 +862,9 @@ setInterval(() => {
                 townList.push({
                     id: pl.id,
                     name: pl.name,
+                    cls: pl.cls || '',
+                    isStaff: !!pl.isStaff,
+                    isAdmin: !!pl.isAdmin,
                     level: pl.level,
                     rating: pl.rating,
                     gs: pl.gs,
