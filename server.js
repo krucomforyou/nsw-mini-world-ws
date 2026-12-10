@@ -592,7 +592,7 @@ function handlePaMessage(ws, data, now) {
         if (!match || match.phase !== 'fight') return;
         const mySide = match.ws[0] === ws ? 0 : 1;
         const oppWs = match.ws[1 - mySide];
-        const validKinds = ['arrow', 'kinsect', 'gs_wave', 'ls_wave', 'saed_wave', 'sw_wave', 'gl_flame', 'shield_boom', 'twin_wind', 'lance_beam', 'lance_spear', 'chain_hook', 'hammer_throw', 'hh_big_note', 'xbow_bolt', 'sticky_bolt', 'cb_spark', 'quake_wave', 'sonic_note', 'dragon_piercer', 'arc_rain'];
+        const validKinds = ['arrow', 'kinsect', 'gs_wave', 'ls_wave', 'ls_wide', 'saed_wave', 'sw_wave', 'gl_flame', 'shield_boom', 'twin_wind', 'lance_beam', 'lance_spear', 'chain_hook', 'hammer_throw', 'hh_big_note', 'xbow_bolt', 'sticky_bolt', 'cb_spark', 'quake_wave', 'sonic_note', 'dragon_piercer', 'arc_rain'];
         sendJson(oppWs, {
             type: 'pa_proj',
             matchId: match.id,
