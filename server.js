@@ -382,7 +382,7 @@ function handlePaMessage(ws, data, now) {
         pl.aim = Number(clamp(data.aim ?? pl.aim, -10, 10).toFixed(3));
         pl.dir = Math.round(clamp(data.dir ?? pl.dir, 0, 3));
         pl.moving = !!data.moving;
-        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip'];
+        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip', 'sheathing'];
         if (validStates.includes(data.state)) pl.state = data.state;
         pl.st = Number(clamp(data.st ?? 0, 0, 30).toFixed(3));
         pl.hp = Math.round(clamp(data.hp ?? pl.hp, 0, 99999));
@@ -400,6 +400,7 @@ function handlePaMessage(ws, data, now) {
         pl.pCharge = !!data.pCharge;
         pl.gsLv = Math.round(clamp(data.gsLv ?? 1, 1, 3));
         pl.saed = !!data.saed;
+        pl.sheathed = !!data.sheathed;
         if (!pl.matchId && (data.mode === 'town' || data.mode === 'arena')) {
             pl.mode = data.mode;
         }
@@ -419,7 +420,7 @@ function handlePaMessage(ws, data, now) {
                     dead: pl.dead, deadSide: pl.deadSide,
                     dodgeX: pl.dodgeX, dodgeY: pl.dodgeY, attackId: pl.attackId,
                     demon: pl.demon, swMode: pl.swMode, swAmped: pl.swAmped,
-                    pCharge: pl.pCharge, gsLv: pl.gsLv, saed: pl.saed,
+                    pCharge: pl.pCharge, gsLv: pl.gsLv, saed: pl.saed, sheathed: pl.sheathed,
                     server_now: now
                 });
             }
@@ -428,7 +429,7 @@ function handlePaMessage(ws, data, now) {
     }
 
     if (data.type === 'pa_action') {
-        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip'];
+        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip', 'sheathing'];
         if (validStates.includes(data.state)) pl.state = data.state;
         pl.st = Number(clamp(data.st ?? 0, 0, 30).toFixed(3));
         if (data.x !== undefined) pl.x = Number(clamp(data.x, 0, 1200).toFixed(1));
@@ -585,11 +586,12 @@ function handlePaMessage(ws, data, now) {
         if (!match || match.phase !== 'fight') return;
         const mySide = match.ws[0] === ws ? 0 : 1;
         const oppWs = match.ws[1 - mySide];
+        const validKinds = ['arrow', 'kinsect', 'gs_wave', 'ls_wave', 'saed_wave', 'sw_wave', 'gl_flame'];
         sendJson(oppWs, {
             type: 'pa_proj',
             matchId: match.id,
             round: match.round,
-            kind: data.kind === 'kinsect' ? 'kinsect' : 'arrow',
+            kind: validKinds.includes(data.kind) ? data.kind : 'arrow',
             x: Number(clamp(data.x ?? pl.x, 0, 1200).toFixed(1)),
             y: Number(clamp(data.y ?? pl.y, 0, 1200).toFixed(1)),
             ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
@@ -914,6 +916,7 @@ setInterval(() => {
                     dodgeX: pl.dodgeX,
                     dodgeY: pl.dodgeY,
                     attackId: pl.attackId,
+                    sheathed: pl.sheathed ? 1 : 0,
                     look: pl.look,
                     chat: pl.chat
                 });
