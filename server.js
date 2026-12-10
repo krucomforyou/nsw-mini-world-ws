@@ -382,7 +382,7 @@ function handlePaMessage(ws, data, now) {
         pl.aim = Number(clamp(data.aim ?? pl.aim, -10, 10).toFixed(3));
         pl.dir = Math.round(clamp(data.dir ?? pl.dir, 0, 3));
         pl.moving = !!data.moving;
-        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun'];
+        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip'];
         if (validStates.includes(data.state)) pl.state = data.state;
         pl.st = Number(clamp(data.st ?? 0, 0, 30).toFixed(3));
         pl.hp = Math.round(clamp(data.hp ?? pl.hp, 0, 99999));
@@ -394,6 +394,12 @@ function handlePaMessage(ws, data, now) {
         pl.dodgeX = Number(clamp(data.dodgeX ?? 0, -2, 2).toFixed(2));
         pl.dodgeY = Number(clamp(data.dodgeY ?? 0, -2, 2).toFixed(2));
         pl.attackId = Math.round(clamp(data.attackId ?? pl.attackId, 0, 999999));
+        pl.demon = !!data.demon;
+        pl.swMode = !!data.swMode;
+        pl.swAmped = !!data.swAmped;
+        pl.pCharge = !!data.pCharge;
+        pl.gsLv = Math.round(clamp(data.gsLv ?? 1, 1, 3));
+        pl.saed = !!data.saed;
         if (!pl.matchId && (data.mode === 'town' || data.mode === 'arena')) {
             pl.mode = data.mode;
         }
@@ -412,6 +418,8 @@ function handlePaMessage(ws, data, now) {
                     hp: pl.hp, maxHp: pl.maxHp, sta: pl.sta, maxSta: pl.maxSta,
                     dead: pl.dead, deadSide: pl.deadSide,
                     dodgeX: pl.dodgeX, dodgeY: pl.dodgeY, attackId: pl.attackId,
+                    demon: pl.demon, swMode: pl.swMode, swAmped: pl.swAmped,
+                    pCharge: pl.pCharge, gsLv: pl.gsLv, saed: pl.saed,
                     server_now: now
                 });
             }
@@ -420,7 +428,7 @@ function handlePaMessage(ws, data, now) {
     }
 
     if (data.type === 'pa_action') {
-        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun'];
+        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip'];
         if (validStates.includes(data.state)) pl.state = data.state;
         pl.st = Number(clamp(data.st ?? 0, 0, 30).toFixed(3));
         if (data.x !== undefined) pl.x = Number(clamp(data.x, 0, 1200).toFixed(1));
@@ -563,6 +571,7 @@ function handlePaMessage(ws, data, now) {
             kb: Math.round(clamp(data.kb ?? 50, 0, 400)),
             guardBreak: Number(clamp(data.guardBreak ?? 1, 0.4, 4).toFixed(2)),
             pierceBlock: Number(clamp(data.pierceBlock ?? 0, 0, 0.85).toFixed(2)),
+            fixedDmg: Number(clamp(data.fixedDmg ?? 0, 0, 9999).toFixed(2)),
             stunExtra: Number(clamp(data.stunExtra ?? 0, 0, 1.5).toFixed(2)),
             tag: data.tag ? String(data.tag).slice(0, 24) : '',
             isKinsect: !!data.isKinsect
