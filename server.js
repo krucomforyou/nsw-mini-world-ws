@@ -62,6 +62,7 @@ function paSanitizeLook(look) {
         ? { wtype: str(look.weapon.wtype, 'sword'), color: str(look.weapon.color, '#b8733a') }
         : null;
     return {
+        gender: look.gender === 'female' ? 'female' : 'male',
         skin: str(look.skin, '#f2c9a0'),
         hairColor: str(look.hairColor, '#3a2a1e'),
         helmet: look.helmet ? str(look.helmet, null) : null,
@@ -78,6 +79,7 @@ function paSanitizeBaseLook(base) {
     if (!base || typeof base !== 'object') return { skin: '#f2c9a0', hairColor: '#3a2a1e', shirt: '#9c7e55' };
     const str = (v, fb) => (typeof v === 'string' && v.length <= 24) ? v : fb;
     return {
+        gender: base.gender === 'female' ? 'female' : 'male',
         skin: str(base.skin, '#f2c9a0'),
         hairColor: str(base.hairColor, '#3a2a1e'),
         shirt: str(base.shirt, '#9c7e55'),
