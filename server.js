@@ -382,7 +382,7 @@ function handlePaMessage(ws, data, now) {
         pl.aim = Number(clamp(data.aim ?? pl.aim, -10, 10).toFixed(3));
         pl.dir = Math.round(clamp(data.dir ?? pl.dir, 0, 3));
         pl.moving = !!data.moving;
-        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip', 'sheathing', 'piercer', 'dive', 'spin', 'charge_rush', 'zsd'];
+        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'turret', 'rapidfire', 'sip', 'sheathing', 'piercer', 'dive', 'spin', 'charge_rush', 'zsd'];
         if (validStates.includes(data.state)) pl.state = data.state;
         pl.st = Number(clamp(data.st ?? 0, 0, 30).toFixed(3));
         pl.hp = Math.round(clamp(data.hp ?? pl.hp, 0, 99999));
@@ -402,6 +402,9 @@ function handlePaMessage(ws, data, now) {
         pl.saed = !!data.saed;
         pl.sheathed = !!data.sheathed;
         pl.shieldOut = !!data.shieldOut;
+        pl.spearOut = !!data.spearOut;
+        pl.hammerOut = !!data.hammerOut;
+        pl.sticky = !!data.sticky;
         if (!pl.matchId && (data.mode === 'town' || data.mode === 'arena')) {
             pl.mode = data.mode;
         }
@@ -422,6 +425,7 @@ function handlePaMessage(ws, data, now) {
                     dodgeX: pl.dodgeX, dodgeY: pl.dodgeY, attackId: pl.attackId,
                     demon: pl.demon, swMode: pl.swMode, swAmped: pl.swAmped,
                     pCharge: pl.pCharge, gsLv: pl.gsLv, saed: pl.saed, sheathed: pl.sheathed, shieldOut: pl.shieldOut,
+                    spearOut: pl.spearOut, hammerOut: pl.hammerOut, sticky: pl.sticky,
                     server_now: now
                 });
             }
@@ -430,7 +434,7 @@ function handlePaMessage(ws, data, now) {
     }
 
     if (data.type === 'pa_action') {
-        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'sip', 'sheathing', 'piercer', 'dive', 'spin', 'charge_rush', 'zsd'];
+        const validStates = ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'tackle', 'foresight', 'perform', 'wyvern', 'turret', 'rapidfire', 'sip', 'sheathing', 'piercer', 'dive', 'spin', 'charge_rush', 'zsd'];
         if (validStates.includes(data.state)) pl.state = data.state;
         pl.st = Number(clamp(data.st ?? 0, 0, 30).toFixed(3));
         if (data.x !== undefined) pl.x = Number(clamp(data.x, 0, 1200).toFixed(1));
@@ -570,11 +574,12 @@ function handlePaMessage(ws, data, now) {
             rawDmg: Number(clamp(data.rawDmg ?? 1, 1, 99999).toFixed(2)),
             crit: !!data.crit,
             ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
-            kb: Math.round(clamp(data.kb ?? 50, 0, 400)),
+            kb: Math.round(clamp(data.kb ?? 50, -300, 400)),
             guardBreak: Number(clamp(data.guardBreak ?? 1, 0.4, 4).toFixed(2)),
             pierceBlock: Number(clamp(data.pierceBlock ?? 0, 0, 0.85).toFixed(2)),
             fixedDmg: Number(clamp(data.fixedDmg ?? 0, 0, 9999).toFixed(2)),
             stunExtra: Number(clamp(data.stunExtra ?? 0, 0, 1.5).toFixed(2)),
+            stickyDmg: Math.round(clamp(data.stickyDmg ?? 0, 0, 9999)),
             tag: data.tag ? String(data.tag).slice(0, 24) : '',
             isKinsect: !!data.isKinsect
         });
@@ -587,7 +592,7 @@ function handlePaMessage(ws, data, now) {
         if (!match || match.phase !== 'fight') return;
         const mySide = match.ws[0] === ws ? 0 : 1;
         const oppWs = match.ws[1 - mySide];
-        const validKinds = ['arrow', 'kinsect', 'gs_wave', 'ls_wave', 'saed_wave', 'sw_wave', 'gl_flame', 'shield_boom', 'twin_wind', 'lance_beam', 'cb_spark', 'quake_wave', 'sonic_note', 'dragon_piercer', 'arc_rain'];
+        const validKinds = ['arrow', 'kinsect', 'gs_wave', 'ls_wave', 'saed_wave', 'sw_wave', 'gl_flame', 'shield_boom', 'twin_wind', 'lance_beam', 'lance_spear', 'chain_hook', 'hammer_throw', 'hh_big_note', 'xbow_bolt', 'sticky_bolt', 'cb_spark', 'quake_wave', 'sonic_note', 'dragon_piercer', 'arc_rain'];
         sendJson(oppWs, {
             type: 'pa_proj',
             matchId: match.id,
@@ -598,6 +603,8 @@ function handlePaMessage(ws, data, now) {
             ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
             spd: Math.round(clamp(data.spd ?? 220, 60, 450)),
             range: Math.round(clamp(data.range ?? 135, 20, 250)),
+            scale: Math.round(clamp(data.scale ?? 2, 1, 3)),
+            song: data.song ? String(data.song).slice(0, 10) : '',
             powered: !!data.powered
         });
         return;
