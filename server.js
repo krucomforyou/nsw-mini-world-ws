@@ -574,7 +574,7 @@ function handlePaMessage(ws, data, now) {
             rawDmg: Number(clamp(data.rawDmg ?? 1, 1, 99999).toFixed(2)),
             crit: !!data.crit,
             ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
-            kb: Math.round(clamp(data.kb ?? 50, -300, 400)),
+            kb: Math.round(clamp(data.kb ?? 50, -800, 400)),
             guardBreak: Number(clamp(data.guardBreak ?? 1, 0.4, 4).toFixed(2)),
             pierceBlock: Number(clamp(data.pierceBlock ?? 0, 0, 0.85).toFixed(2)),
             fixedDmg: Number(clamp(data.fixedDmg ?? 0, 0, 9999).toFixed(2)),
