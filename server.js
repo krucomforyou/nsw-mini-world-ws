@@ -37,6 +37,170 @@ function createArenaRoom(cfg) {
     const matches = new Map();     // matchId -> match
     let matchSeq = 1;
 
+    // ===== Battle Royale Multi-Room Manager (รองรับหลายห้อง & มากกว่า 10 คน/ห้อง) =====
+    const brRooms = new Map();     // brId -> room
+    let brSeq = 1;
+
+    function packBrRoomSummary(r) {
+        const hostPl = r.hostWs ? roomClients.get(r.hostWs) : null;
+        return {
+            id: r.id,
+            name: r.name,
+            hostName: hostPl ? hostPl.name : '-',
+            count: r.wsSet.size,
+            maxPlayers: r.maxPlayers,
+            phase: r.phase
+        };
+    }
+
+    function packBrRoomDetail(r) {
+        const players = [];
+        for (const w of r.wsSet) {
+            const p = roomClients.get(w);
+            if (!p) continue;
+            players.push({
+                id: p.id, name: p.name, cls: p.cls || '',
+                isStaff: !!p.isStaff, isAdmin: !!p.isAdmin,
+                level: p.level, rating: p.rating,
+                isHost: w === r.hostWs
+            });
+        }
+        return {
+            id: r.id, name: r.name, maxPlayers: r.maxPlayers,
+            phase: r.phase, hostId: r.hostId, players
+        };
+    }
+
+    function broadcastBrRoomList() {
+        const list = [];
+        for (const r of brRooms.values()) {
+            if (r.phase === 'lobby' || r.phase === 'countdown' || r.phase === 'fight') {
+                list.push(packBrRoomSummary(r));
+            }
+        }
+        const msg = JSON.stringify({ type: T('br_rooms'), rooms: list });
+        for (const [w, p] of roomClients.entries()) {
+            if (w.readyState === WebSocket.OPEN && p.mode === 'town' && !p.matchId) {
+                try { w.send(msg); } catch (e) {}
+            }
+        }
+    }
+
+    function broadcastToBrRoom(r, obj, exceptWs) {
+        const msg = JSON.stringify(obj);
+        for (const w of r.wsSet) {
+            if (w === exceptWs || w.readyState !== WebSocket.OPEN) continue;
+            try { w.send(msg); } catch (e) {}
+        }
+    }
+
+    function finishBrRoom(r) {
+        if (!r || !brRooms.has(r.id) || r.phase === 'done') return;
+        clearTimeout(r.timer);
+        r.phase = 'done';
+        let winnerName = '-';
+        for (const w of r.wsSet) {
+            const p = roomClients.get(w);
+            if (p && !p.dead) {
+                winnerName = p.name;
+                sendJson(w, {
+                    type: T('br_end'), roomId: r.id,
+                    placement: 1, total: r.total, kills: p.brKills || 0, winnerName
+                });
+            }
+        }
+        for (const w of r.wsSet) {
+            const p = roomClients.get(w);
+            if (p && p.brRoomId === r.id) { p.brRoomId = null; p.mode = 'town'; p.dead = false; }
+        }
+        brRooms.delete(r.id);
+        broadcastBrRoomList();
+    }
+
+    function leaveBrRoom(ws) {
+        const pl = roomClients.get(ws);
+        if (!pl || !pl.brRoomId) return;
+        const r = brRooms.get(pl.brRoomId);
+        pl.brRoomId = null;
+        pl.mode = 'town';
+        if (!r) return;
+        r.wsSet.delete(ws);
+
+        if (r.wsSet.size === 0) {
+            clearTimeout(r.timer);
+            brRooms.delete(r.id);
+            broadcastBrRoomList();
+            return;
+        }
+        if (r.hostWs === ws) {
+            const nextWs = r.wsSet.values().next().value;
+            const nextPl = roomClients.get(nextWs);
+            r.hostWs = nextWs;
+            r.hostId = nextPl ? nextPl.id : '';
+        }
+        if (r.phase === 'lobby') {
+            broadcastToBrRoom(r, { type: T('br_room_update'), room: packBrRoomDetail(r) });
+        } else if (r.phase === 'fight' || r.phase === 'countdown') {
+            let alive = 0;
+            for (const w of r.wsSet) {
+                const p = roomClients.get(w);
+                if (p && !p.dead) alive++;
+            }
+            broadcastToBrRoom(r, { type: T('br_elim'), roomId: r.id, victimId: pl.id, victimName: pl.name, killerId: '', killerName: '', alive });
+            if (alive <= 1) finishBrRoom(r);
+        }
+        broadcastBrRoomList();
+    }
+
+    function startBrRoom(r) {
+        if (!r || r.phase !== 'lobby' || r.wsSet.size < 2) return;
+        r.phase = 'countdown';
+        r.total = r.wsSet.size;
+        r.zone = {
+            x: 512, y: 420, r: 475, maxR: 475, minR: 46,
+            targetX: 512 + Math.round((Math.random() - 0.5) * 180),
+            targetY: 420 + Math.round((Math.random() - 0.5) * 120),
+            waitT: 8, shrinkRate: 4.8
+        };
+
+        const wsArr = Array.from(r.wsSet);
+        const players = [];
+        // กระจายจุดเกิดรอบสนามโรงเรียนรองรับ 2–30 คนโดยไม่ซ้อนกัน
+        const cx = 512, cy = 425, rx = 310, ry = 170;
+        wsArr.forEach((w, idx) => {
+            const p = roomClients.get(w);
+            if (!p) return;
+            const ang = (idx / wsArr.length) * Math.PI * 2;
+            const sx = Math.round(clamp(cx + Math.cos(ang) * rx, 140, 860));
+            const sy = Math.round(clamp(cy + Math.sin(ang) * ry, 240, 610));
+            p.mode = 'arena';
+            p.dead = false;
+            p.brKills = 0;
+            p.x = sx; p.y = sy;
+            p.aim = Number(Math.atan2(cy - sy, cx - sx).toFixed(3));
+            players.push({
+                id: p.id, name: p.name, cls: p.cls || '',
+                isStaff: !!p.isStaff, isAdmin: !!p.isAdmin,
+                level: p.level, rating: p.rating,
+                baseLook: p.baseLook, equip: p.equip, look: p.look,
+                x: sx, y: sy, aim: p.aim
+            });
+        });
+
+        broadcastToBrRoom(r, {
+            type: T('br_start'), roomId: r.id, total: r.total,
+            players, zone: r.zone, countdownSec: 3.3, server_now: Date.now()
+        });
+        broadcastBrRoomList();
+
+        clearTimeout(r.timer);
+        r.timer = setTimeout(() => {
+            if (!brRooms.has(r.id) || r.phase !== 'countdown') return;
+            r.phase = 'fight';
+            broadcastToBrRoom(r, { type: T('br_fight'), roomId: r.id, server_now: Date.now() });
+        }, 3300);
+    }
+
     const T = (name) => prefix + name;
 
     function removeFromQueue(ws) {
@@ -302,6 +466,7 @@ function createArenaRoom(cfg) {
         const pl = roomClients.get(ws);
         removeFromQueue(ws);
         if (!pl) return;
+        if (pl.brRoomId) leaveBrRoom(ws);
         if (idToWs.get(pl.id) === ws) idToWs.delete(pl.id);
         if (pl.matchId) {
             const match = matches.get(pl.matchId);
@@ -643,6 +808,7 @@ function createArenaRoom(cfg) {
         }
 
         if (action === 'arena_leave') {
+            if (pl.brRoomId) leaveBrRoom(ws);
             if (pl.matchId) {
                 const match = matches.get(pl.matchId);
                 if (match) {
@@ -655,6 +821,147 @@ function createArenaRoom(cfg) {
             }
             pl.mode = 'town';
             pl.dead = false;
+            return;
+        }
+
+        // ===== Battle Royale Multi-Room Actions =====
+        if (action === 'br_list') {
+            const list = [];
+            for (const r of brRooms.values()) list.push(packBrRoomSummary(r));
+            sendJson(ws, { type: T('br_rooms'), rooms: list });
+            return;
+        }
+        if (action === 'br_create') {
+            if (pl.matchId || pl.brRoomId) return;
+            const roomId = cfg.matchPrefix + 'BR_' + (brSeq++);
+            const name = String(data.name || ('ห้องของ ' + pl.name)).trim().slice(0, 32) || ('ห้องของ ' + pl.name);
+            const maxPlayers = Math.round(clamp(data.maxPlayers ?? 16, 2, 30));
+            const r = {
+                id: roomId, name, maxPlayers, phase: 'lobby',
+                hostWs: ws, hostId: pl.id, wsSet: new Set([ws]),
+                total: 1, zone: null, timer: null
+            };
+            brRooms.set(roomId, r);
+            pl.brRoomId = roomId;
+            sendJson(ws, { type: T('br_room_update'), room: packBrRoomDetail(r) });
+            broadcastBrRoomList();
+            return;
+        }
+        if (action === 'br_join') {
+            if (pl.matchId || pl.brRoomId) return;
+            const r = brRooms.get(String(data.roomId || ''));
+            if (!r || r.phase !== 'lobby') {
+                sendJson(ws, { type: T('br_error'), message: 'ห้องนี้เริ่มเกมไปแล้วหรือถูกปิดแล้ว' });
+                return;
+            }
+            if (r.wsSet.size >= r.maxPlayers) {
+                sendJson(ws, { type: T('br_error'), message: 'ห้องเต็มแล้ว' });
+                return;
+            }
+            r.wsSet.add(ws);
+            pl.brRoomId = r.id;
+            broadcastToBrRoom(r, { type: T('br_room_update'), room: packBrRoomDetail(r) });
+            broadcastBrRoomList();
+            return;
+        }
+        if (action === 'br_leave') {
+            leaveBrRoom(ws);
+            sendJson(ws, { type: T('br_left') });
+            return;
+        }
+        if (action === 'br_start') {
+            if (!pl.brRoomId) return;
+            const r = brRooms.get(pl.brRoomId);
+            if (!r || r.hostWs !== ws) return;
+            if (r.wsSet.size < 2) {
+                sendJson(ws, { type: T('br_error'), message: 'ต้องมีผู้เล่นอย่างน้อย 2 คนจึงจะเริ่มได้' });
+                return;
+            }
+            startBrRoom(r);
+            return;
+        }
+        if (action === 'br_hit') {
+            if (!pl.brRoomId) return;
+            const r = brRooms.get(pl.brRoomId);
+            if (!r || r.phase !== 'fight') return;
+            const targetWs = idToWs.get(String(data.targetId || ''));
+            if (!targetWs || !r.wsSet.has(targetWs)) return;
+            const baseHit = {
+                type: T('br_hit'), roomId: r.id, attackerId: pl.id,
+                attackId: Math.round(clamp(data.attackId ?? 0, 0, 999999)),
+                rawDmg: Number(clamp(data.rawDmg ?? 1, 1, 99999).toFixed(2)),
+                crit: !!data.crit,
+                ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
+                kb: Math.round(clamp(data.kb ?? 50, -800, 400)),
+                guardBreak: Number(clamp(data.guardBreak ?? 1, 0.4, 4).toFixed(2)),
+                pierceBlock: Number(clamp(data.pierceBlock ?? 0, 0, 0.85).toFixed(2)),
+                fixedDmg: Number(clamp(data.fixedDmg ?? 0, 0, 9999).toFixed(2)),
+                stunExtra: Number(clamp(data.stunExtra ?? 0, 0, 1.5).toFixed(2)),
+                stickyDmg: Math.round(clamp(data.stickyDmg ?? 0, 0, 9999)),
+                tag: data.tag ? String(data.tag).slice(0, 28) : ''
+            };
+            const extraHit = cfg.parseExtraHit ? cfg.parseExtraHit(data) : {};
+            sendJson(targetWs, Object.assign(baseHit, extraHit));
+            return;
+        }
+        if (action === 'br_hit_confirm') {
+            if (!pl.brRoomId) return;
+            const r = brRooms.get(pl.brRoomId);
+            if (!r || r.phase !== 'fight') return;
+            pl.hp = Math.round(clamp(data.hp ?? pl.hp, 0, 99999));
+            pl.maxHp = Math.round(clamp(data.maxHp ?? pl.maxHp, 1, 99999));
+            pl.sta = Math.round(clamp(data.sta ?? pl.sta, 0, 9999));
+            pl.maxSta = Math.round(clamp(data.maxSta ?? pl.maxSta, 1, 9999));
+            const justDied = !pl.dead && !!data.dead;
+            pl.dead = !!data.dead;
+            pl.deadSide = data.deadSide === -1 ? -1 : 1;
+
+            const atkWs = idToWs.get(String(data.attackerId || ''));
+            if (atkWs && r.wsSet.has(atkWs)) {
+                sendJson(atkWs, {
+                    type: T('br_hit_confirm'), roomId: r.id, victimId: pl.id,
+                    attackId: Math.round(clamp(data.attackId ?? 0, 0, 999999)),
+                    dodged: !!data.dodged, dmg: Math.round(clamp(data.dmg ?? 0, 0, 99999)),
+                    blocked: !!data.blocked, crit: !!data.crit, guardBroken: !!data.guardBroken,
+                    stunned: !!data.stunned, stunDur: Number(clamp(data.stunDur ?? 0, 0, 5).toFixed(2)),
+                    ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
+                    hp: pl.hp, maxHp: pl.maxHp, sta: pl.sta, maxSta: pl.maxSta,
+                    dead: pl.dead, deadSide: pl.deadSide, tag: data.tag ? String(data.tag).slice(0, 28) : ''
+                });
+            }
+            if (justDied) {
+                const killer = atkWs ? roomClients.get(atkWs) : null;
+                if (killer && killer !== pl) killer.brKills = (killer.brKills || 0) + 1;
+                let alive = 0;
+                for (const w of r.wsSet) { const p = roomClients.get(w); if (p && !p.dead) alive++; }
+                const placement = alive + 1;
+                sendJson(ws, { type: T('br_end'), roomId: r.id, placement, total: r.total, kills: pl.brKills || 0 });
+                broadcastToBrRoom(r, {
+                    type: T('br_elim'), roomId: r.id,
+                    victimId: pl.id, victimName: pl.name,
+                    killerId: killer ? killer.id : '', killerName: killer ? killer.name : '',
+                    alive
+                });
+                if (alive <= 1) finishBrRoom(r);
+            }
+            return;
+        }
+        if (action === 'br_proj') {
+            if (!pl.brRoomId) return;
+            const r = brRooms.get(pl.brRoomId);
+            if (!r || r.phase !== 'fight') return;
+            const baseProj = {
+                type: T('br_proj'), roomId: r.id, ownerId: pl.id,
+                kind: cfg.validProjKinds.includes(data.kind) ? data.kind : cfg.validProjKinds[0],
+                x: Number(clamp(data.x ?? pl.x, 0, 1200).toFixed(1)),
+                y: Number(clamp(data.y ?? pl.y, 0, 1200).toFixed(1)),
+                ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
+                spd: Math.round(clamp(data.spd ?? 220, cfg.minProjSpd, 450)),
+                range: Math.round(clamp(data.range ?? 100, cfg.minProjRange, 250)),
+                scale: Math.round(clamp(data.scale ?? 1, 1, 3))
+            };
+            const extraProj = cfg.parseExtraProj ? cfg.parseExtraProj(data, pl) : {};
+            broadcastToBrRoom(r, Object.assign(baseProj, extraProj), ws);
             return;
         }
     }
@@ -709,6 +1016,38 @@ function createArenaRoom(cfg) {
             if (pl.mode === 'town' && !pl.matchId) {
                 try { ws.send(payload); } catch (e) {}
             }
+        }
+
+        // ซิงค์ตำแหน่งและวงบีบในทุกห้อง Battle Royale ที่กำลังเล่นอยู่ (20Hz)
+        const dt = TICK_MS / 1000;
+        for (const r of brRooms.values()) {
+            if (r.phase !== 'fight' && r.phase !== 'countdown') continue;
+            if (r.phase === 'fight' && r.zone) {
+                const z = r.zone;
+                if (z.waitT > 0) z.waitT = Math.max(0, z.waitT - dt);
+                else if (z.r > z.minR) {
+                    z.r = Math.max(z.minR, z.r - z.shrinkRate * dt);
+                    const k = Math.min(1, dt * 0.25);
+                    z.x += (z.targetX - z.x) * k;
+                    z.y += (z.targetY - z.y) * k;
+                }
+            }
+            const list = [];
+            for (const w of r.wsSet) {
+                const p = roomClients.get(w);
+                if (!p) continue;
+                list.push({
+                    id: p.id, x: p.x, y: p.y, aim: p.aim, dir: p.dir,
+                    moving: p.moving ? 1 : 0, state: p.state, st: p.st,
+                    hp: p.hp, maxHp: p.maxHp, sta: p.sta, maxSta: p.maxSta,
+                    dead: p.dead ? 1 : 0, deadSide: p.deadSide,
+                    dodgeX: p.dodgeX, dodgeY: p.dodgeY, sheathed: p.sheathed ? 1 : 0
+                });
+            }
+            broadcastToBrRoom(r, {
+                type: T('br_snapshot'), roomId: r.id,
+                zone: r.zone, players: list, server_now: now
+            });
         }
     }
 
