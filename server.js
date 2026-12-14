@@ -1005,6 +1005,38 @@ function createArenaRoom(cfg) {
             }, ws);
             return;
         }
+        if (action === 'admin_reset') {
+            if (!pl.isAdmin) return;
+            // ยุบแมตช์ 1v1 ทั้งหมด
+            for (const m of matches.values()) {
+                clearTimeout(m.timer);
+                clearTimeout(m.roundTimer);
+            }
+            matches.clear();
+            // ยุบห้อง Battle Royale ทั้งหมด
+            for (const r of brRooms.values()) {
+                clearTimeout(r.timer);
+            }
+            brRooms.clear();
+            // ล้างคิวจับคู่
+            queue.length = 0;
+            // กระจายคำสั่งรีเซ็ตให้ผู้เล่นทุกคนในห้องนี้ทันที
+            const resetMsg = JSON.stringify({
+                type: T('force_reset'),
+                by: pl.name,
+                server_now: now
+            });
+            for (const [w, p] of roomClients.entries()) {
+                p.mode = 'town';
+                p.matchId = null;
+                p.brRoomId = null;
+                p.dead = false;
+                if (w.readyState === WebSocket.OPEN) {
+                    try { w.send(resetMsg); } catch (e) {}
+                }
+            }
+            return;
+        }
     }
 
     function broadcastTownSnapshot(now) {
