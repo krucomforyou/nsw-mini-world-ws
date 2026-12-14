@@ -964,6 +964,47 @@ function createArenaRoom(cfg) {
             broadcastToBrRoom(r, Object.assign(baseProj, extraProj), ws);
             return;
         }
+        if (action === 'fx') {
+            if (!pl.matchId) return;
+            const match = matches.get(pl.matchId);
+            if (!match || match.phase !== 'fight') return;
+            const oppWs = match.ws[0] === ws ? match.ws[1] : match.ws[0];
+            sendJson(oppWs, {
+                type: T('fx'), matchId: match.id, ownerId: pl.id,
+                fxType: data.fxType === 'obstacle' ? 'obstacle' : 'hazard',
+                kind: String(data.kind || '').slice(0, 32),
+                x: Number(clamp(data.x ?? pl.x, 0, 1200).toFixed(1)),
+                y: Number(clamp(data.y ?? pl.y, 0, 1200).toFixed(1)),
+                r: Math.round(clamp(data.r ?? 14, 4, 120)),
+                life: Number(clamp(data.life ?? 3, 0.1, 15).toFixed(2)),
+                ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
+                spread: Number(clamp(data.spread ?? 0.45, 0.1, 3.2).toFixed(2)),
+                theme: data.theme ? String(data.theme).slice(0, 16) : '',
+                color: data.color ? String(data.color).slice(0, 24) : '',
+                isExplosion: !!data.isExplosion
+            });
+            return;
+        }
+        if (action === 'br_fx') {
+            if (!pl.brRoomId) return;
+            const r = brRooms.get(pl.brRoomId);
+            if (!r || r.phase !== 'fight') return;
+            broadcastToBrRoom(r, {
+                type: T('br_fx'), roomId: r.id, ownerId: pl.id,
+                fxType: data.fxType === 'obstacle' ? 'obstacle' : 'hazard',
+                kind: String(data.kind || '').slice(0, 32),
+                x: Number(clamp(data.x ?? pl.x, 0, 1200).toFixed(1)),
+                y: Number(clamp(data.y ?? pl.y, 0, 1200).toFixed(1)),
+                r: Math.round(clamp(data.r ?? 14, 4, 120)),
+                life: Number(clamp(data.life ?? 3, 0.1, 15).toFixed(2)),
+                ang: Number(clamp(data.ang ?? 0, -10, 10).toFixed(3)),
+                spread: Number(clamp(data.spread ?? 0.45, 0.1, 3.2).toFixed(2)),
+                theme: data.theme ? String(data.theme).slice(0, 16) : '',
+                color: data.color ? String(data.color).slice(0, 24) : '',
+                isExplosion: !!data.isExplosion
+            }, ws);
+            return;
+        }
     }
 
     function broadcastTownSnapshot(now) {
@@ -1104,8 +1145,8 @@ const abRoom = createArenaRoom({
     spawnY: 374,
     minProjSpd: 0,
     minProjRange: 1,
-    validStates: ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'chair_slide', 'fork_rush', 'broom_sweep', 'broom_ride', 'cone_rush', 'rapidfire', 'sheathing', 'dive', 'spin'],
-    validProjKinds: ['chair_throw', 'paper_ball', 'bottle', 'banana', 'bin_throw', 'water_drop', 'ice_water', 'soap_stream', 'book_throw', 'soup_splash', 'meatball', 'dust_puff', 'coconut_twig', 'dry_leaf', 'green_leaf', 'ant_nest_lob', 'hard_seed', 'pencil_throw', 'compass_throw', 'rubber_bounce', 'chalk_stick', 'chalk_box', 'duster_lob', 'spitball', 'big_spitball', 'paper_dart', 'rubber_band', 'cone_throw'],
+    validStates: ['idle', 'windup', 'swing', 'recover', 'dodge', 'block', 'stun', 'charge', 'chair_slide', 'fork_rush', 'broom_sweep', 'broom_ride', 'cone_rush', 'rapidfire', 'sheathing', 'dive', 'spin', 'leap', 'barrel_roll', 'whirlwind', 'grapple_pull', 'rubik_twist'],
+    validProjKinds: ['chair_throw', 'paper_ball', 'bottle', 'banana', 'bin_throw', 'water_drop', 'ice_water', 'soap_stream', 'book_throw', 'soup_splash', 'meatball', 'dust_puff', 'coconut_twig', 'dry_leaf', 'green_leaf', 'ant_nest_lob', 'hard_seed', 'pencil_throw', 'compass_throw', 'rubber_bounce', 'chalk_stick', 'chalk_box', 'duster_lob', 'spitball', 'big_spitball', 'paper_dart', 'rubber_band', 'cone_throw', 'boomerang_broom', 'grapple_rope', 'water_wave', 'bag_bomb_lob', 'pingpong_ball', 'bag_throw_sam', 'rubik_throw', 'rubik_bomb', 'rubik_cubelet', 'rubik_giant_lob', 'giant_pencil_meteor'],
     parseExtraState: (d) => ({
         chairLv: Math.round(clamp(d.chairLv ?? 1, 1, 3)),
         chairOut: !!d.chairOut,
